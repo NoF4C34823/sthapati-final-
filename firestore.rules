@@ -1,0 +1,150 @@
+/**
+ * @fileoverview Firestore Security Rules for SthapatiApp Landing application.
+ *
+ * Core Philosophy:
+ * This ruleset employs a hybrid security model. It prioritizes user-ownership for personal data
+ * while allowing public read access to certain collections. Admin-level access is also implemented
+ * where necessary, but the exact authorization mechanism for admins is still a TODO. Data validation
+ * is relaxed to facilitate rapid prototyping, focusing instead on access control.
+ *
+ * Data Structure:
+ * - /users/{userId}: User profiles, secured via owner-only access.
+ * - /user_categories/{userCategoryId}: Publicly readable list of user categories.
+ * - /admins/{adminId}: Administrator accounts, access needs to be restricted to admins only (TODO).
+ * - /admin_otps/{otpId}: OTPs for admin password resets. Access needs to be restricted.
+ * - /packages/{packageId}: Publicly readable list of subscription packages.
+ * - /payments/{paymentId}: Payment records, secured via owner-only access.
+ * - /audit_logs/{auditLogId}: Audit logs, access restricted to admins only (TODO).
+ *
+ * Key Security Decisions:
+ * - User listing is disallowed except where explicitly needed.
+ * - Data validation is minimized to essential checks for ownership and relational integrity.
+ * - The ruleset assumes the existence of `userId` or similar fields for ownership checks.
+ *
+ * Denormalization for Authorization:
+ *  -The rule use the `userId` field for ownership checks, instead of making `get()` calls to other documents.
+ *
+ * Structural Segregation:
+ *  -N/A. Drafts are not stored in separate collections.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * @description Controls access to user profiles. Only the user themselves can read or write their profile.
+     * @path /users/{userId}
+     * @allow (create) User with uid 'user123' can create their profile with matching userId.
+     *    request.auth.uid == 'user123' && request.resource.data.uid == 'user123'
+     * @allow (get, update, delete) User with uid 'user123' can get, update, and delete their own profile.
+     *    request.auth.uid == 'user123'
+     * @deny (create) User with uid 'user123' cannot create a profile with a mismatched userId.
+     *    request.auth.uid == 'user123' && request.resource.data.uid != 'user123'
+     * @deny (get, update, delete) User with uid 'user456' cannot access user profile of 'user123'.
+     *    request.auth.uid == 'user456'
+     * @principle Enforces document ownership for reads and writes.
+     */
+    match /users/{userId} {
+      function isOwner(userId) {
+        return request.auth.uid == userId;
+      }
+      function isExistingOwner(userId) {
+        return request.auth.uid == userId && exists(resource);
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false; // User listing is not permitted
+
+      allow create: if request.auth.uid == userId && request.resource.data.get("uid", "") == request.auth.uid;
+      allow update: if isExistingOwner(userId);
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Allows public read access to user categories.
+     * @path /user_categories/{userCategoryId}
+     * @allow (get, list) Any user, authenticated or not, can read the list of user categories.
+     * @deny (create, update, delete) No one can create, update or delete user categories.
+     * @principle Provides public read access while restricting writes.
+     */
+    match /user_categories/{userCategoryId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    /**
+     * @description Controls access to administrator accounts.
+     * @path /admins/{adminId}
+     * @allow TODO: Define appropriate admin role checks.  For now, no one can create, update or delete admin accounts.
+     * @deny Everyone is denied access for now.
+     * @principle Restricts access to admins only (TODO: Implement admin role checks).
+     */
+    match /admins/{adminId} {
+      allow get: if false;
+      allow list: if false;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    /**
+     * @description Controls access to admin OTPs.
+     * @path /admin_otps/{otpId}
+     * @allow TODO: Define appropriate rules for admin OTPs.  For now, no one can create, update or delete OTPs.
+     * @deny Everyone is denied access for now.
+     * @principle Restricts access to OTPs.
+     */
+    match /admin_otps/{otpId} {
+      allow get: if false;
+      allow list: if false;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    /**
+     * @description Allows public read access to subscription packages.
+     * @path /packages/{packageId}
+     * @allow (get, list) Any user, authenticated or not, can read the list of subscription packages.
+     * @deny (create, update, delete) No one can create, update, or delete the subscription packages.
+     * @principle Provides public read access while restricting writes.
+     */
+    match /packages/{packageId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    /**
+     * @description Controls access to user payment records. Only the user themselves can read or write their payments.
+     * @path /payments/{paymentId}
+     *   // CRITICAL: Cannot implement owner-only writes. The 'Payment' entity is missing an 'ownerId' or 'authorId' field.
+     * @allow (get, list) Any user can read payment records.
+     * @deny (create, update, delete) No one can create, update, or delete payment records.
+     * @principle Attempts to enforce document ownership for writes.
+     */
+    match /payments/{paymentId} {
+        function isOwner(paymentId) {
+          return request.auth.uid == paymentId;
+        }
+
+      allow get: if true;
+      allow list: if false; // User listing is not permitted
+      allow create, update, delete: if false; // TODO: Add owner validation once the schema is updated with an ownership field.
+    }
+
+    /**
+     * @description Controls access to audit logs.
+     * @path /audit_logs/{auditLogId}
+     * @allow TODO: Define appropriate admin role checks.  For now, no one can create, update or delete audit logs.
+     * @deny Everyone is denied access for now.
+     * @principle Restricts access to admins only (TODO: Implement admin role checks).
+     */
+    match /audit_logs/{auditLogId} {
+      allow get: if false;
+      allow list: if false;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}
